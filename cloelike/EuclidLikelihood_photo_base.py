@@ -406,9 +406,22 @@ class PhotoLikelihoodBase:
             if self._coupling is None:
                 self._build_coupling()
             cl = two_point.get_Cl_tensor(self.coupled_ells, 0, nlp.k)
-            return jnp.concatenate(
-                [self._coupling[key] @ cl[:, key[2] - 1, key[3] - 1] for key in keys]
-            )
+            blocks = [self._coupling[key] @ cl[:, key[2] - 1, key[3] - 1] for key in keys]
+            if not isinstance(cl, jax.core.Tracer):
+                for key, block in zip(keys, blocks):
+                    arr = np.asarray(block, dtype=float)
+                    n_she = (key[0] == "SHE") + (key[1] == "SHE")
+                    if n_she == 0:
+                        self.theory_prediction[key] = arr
+                    elif n_she == 1:
+                        out = np.zeros((2, arr.shape[-1]), dtype=float)
+                        out[0] = arr
+                        self.theory_prediction[key] = out
+                    else:
+                        out = np.zeros((2, 2, arr.shape[-1]), dtype=float)
+                        out[0, 0] = arr
+                        self.theory_prediction[key] = out
+            return jnp.concatenate(blocks)
         cells = two_point.get_Cl(self.data["ells"], 0, nlp.k)
         self.theory_prediction.update(cells)
         return jnp.concatenate([jnp.ravel(component(cells[key])) for key in keys])
